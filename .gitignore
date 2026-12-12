@@ -1,0 +1,6 @@
+# Keep local site profiles, test fixtures, exports and developer files private.
+*
+!/.gitignore
+!/README.md
+!/erp.user.js
+!/erp.meta.js
