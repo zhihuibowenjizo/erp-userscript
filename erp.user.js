@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         ERP 自动脚本
 // @namespace    local.erp.member-coupon
-// @version      0.3.0
+// @version      0.3.1
 // @description  ERP 自动化业务增强
 // @include      /^https?:\/\/(?:10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}\.\d{1,3}(?::\d+)?\/(?:[^/?#]+\/)*(?:desktop\.html|[^/?#]+Manager\/?)($|[?#].*)/
 // @updateURL    https://raw.githubusercontent.com/zhihuibowenjizo/erp-userscript/main/erp.meta.js
@@ -18,7 +18,7 @@
     'use strict';
 
     const W = unsafeWindow;
-    const VERSION = GM_info.script.version;
+    const VERSION = typeof GM_info === 'object' ? GM_info.script.version : '';
     const QUEUE = 'erp-coupon-pending-v3';
     const PREFIX_KEY = 'erp-coupon-remark-prefixes-v1';
     const DEFAULT_PREFIXES = ['累计', '当日累计'];
@@ -49,18 +49,31 @@
     }
 
     function importSite() {
+        if (document.querySelector('dialog[data-erp-setup][open]')) return;
         const box = document.createElement('dialog');
+        box.dataset.erpSetup = '';
         const inner = el('div');
         box.append(inner);
         const host = inner.attachShadow({ mode: 'closed' });
         const title = el('strong', '导入 ERP 本地配置');
-        const note = el('p', '请选择可信的 JSON 配置文件。配置只保存在油猴中。');
+        const note = el('p', '请选择「ERP本地配置.json」。配置保存在油猴中，后续升级无需重复导入。');
         const picker = el('input');
         picker.type = 'file';
         picker.accept = '.json,application/json';
         const status = el('p', '');
+        status.setAttribute('role', 'status');
         const close = button('关闭', () => box.close());
-        host.append(el('style', ':host{padding:20px;border:1px solid #777;background:white;color:#24272d;font:14px/1.5 system-ui}'), title, note, picker, status, close);
+        const reload = button('刷新 ERP', () => location.reload(), true);
+        reload.hidden = true;
+        const actions = el('div', undefined, 'actions');
+        actions.append(close, reload);
+        box.style.cssText = 'padding:0;border:1px solid #555b64;max-width:calc(100vw - 24px);margin:auto';
+        host.append(el('style', CSS + `
+            :host { display:block; width:min(355px, calc(100vw - 28px)); padding:15px;
+                border-top:3px solid #ffb547; background:white; }
+            strong { font-size:14px }
+            input { width:100%; margin:8px 0 }
+        `), title, note, picker, status, actions);
         box.onclose = () => box.remove();
         document.body.append(box);
         box.showModal();
@@ -78,6 +91,7 @@
                 GM_setValue(QUEUE, null);
                 GM_setValue(SITE_KEY, data);
                 picker.disabled = true;
+                reload.hidden = false;
                 status.textContent = '已导入。请刷新 ERP 页面，重新打开发券窗口。';
             } catch {
                 status.textContent = '导入失败，请检查配置格式和当前 ERP 地址。';
@@ -86,12 +100,12 @@
         };
     }
 
-    if (window === window.top && location.pathname.endsWith('/desktop.html') &&
-        (!site || site.origin === location.origin)) {
-        GM_registerMenuCommand('导入 ERP 本地配置', importSite);
-    }
-    if (!validSite(site)) return;
-    const { rules: RULES, urls: URLS, levelOrder } = site;
+    const isHome = window === window.top &&
+        location.pathname.endsWith('/desktop.html') &&
+        /^(?:10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}\.\d{1,3}$/.test(location.hostname);
+    const configured = validSite(site);
+    if (!configured && !isHome) return;
+    const { rules: RULES, urls: URLS, levelOrder } = site || {};
 
     // ==================== 基础工具 ====================
 
@@ -2089,6 +2103,27 @@
     }
 
     // ==================== 应用入口 ====================
+
+    // 必须等 CSS 初始化完毕后再创建入口。首次运行仅允许导入，不发业务请求。
+    if (isHome) {
+        if (typeof GM_registerMenuCommand === 'function') {
+            GM_registerMenuCommand('导入 ERP 本地配置', importSite);
+        }
+        if (!configured || location.pathname !== site.desktop) {
+            const host = el('div');
+            host.style.cssText = 'position:fixed;left:20px;bottom:52px;z-index:2147483647';
+            const root = host.attachShadow({ mode: 'open' });
+            const setup = button('ERP 自动脚本 · 导入配置', importSite);
+            setup.className = 'entry setup';
+            setup.title = '选择 ERP本地配置.json 启用会员发券';
+            root.append(el('style', CSS + `
+                .entry.setup { position:static; cursor:pointer; }
+                .entry.setup::before { content:'+'; }
+            `), setup);
+            document.documentElement.append(host);
+            return;
+        }
+    }
 
     if (
         location.pathname === site.desktop &&
